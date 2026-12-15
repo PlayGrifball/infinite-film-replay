@@ -89,7 +89,9 @@ fn run(args: Vec<String>) -> Result<(), Failure> {
                 // Write beside the target and rename, so a reader never sees half a file.
                 Some(path) => {
                     let part = format!("{path}.part");
-                    std::fs::write(&part, &json).and_then(|()| std::fs::rename(&part, path)).map_err(|e| Failure::Other(format!("{path}: {e}")))
+                    std::fs::write(&part, &json)
+                        .and_then(|()| std::fs::rename(&part, path))
+                        .map_err(|e| Failure::Other(format!("{path}: {e}")))
                 }
                 None => std::io::stdout().write_all(&json).map_err(|e| Failure::Other(e.to_string())),
             }

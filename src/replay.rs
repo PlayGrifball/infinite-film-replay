@@ -115,6 +115,9 @@ pub struct Kill {
     pub suicide: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub betrayal: bool,
+    /// The game did not count this death: it came after a round or the match was over.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unscored: bool,
 }
 
 /// What players did, each as `[tick, player]`; a melee with a lunge target is `[tick, player, target]`.
@@ -156,7 +159,8 @@ pub struct Loose {
 
 #[derive(Serialize, Debug, Default)]
 pub struct Score {
-    /// A team's score where it changes: `[tick, team, score]`.
+    /// A team's score where it changes: `[tick, team, score]`. In a round-based mode like Grifball the score is
+    /// rounds won.
     pub teams: Vec<[i64; 3]>,
     /// The tick each round starts on.
     pub rounds: Vec<u32>,
@@ -169,6 +173,8 @@ pub struct Quality {
     pub copied_samples: usize,
     /// Lives those samples were in.
     pub copied_lives: usize,
+    /// Samples dropped because they lay far off the map, or leapt off the path and straight back.
+    pub misread_samples: usize,
     /// Lives with no player, left out.
     pub unowned_lives: usize,
     /// Samples as read from the film, and as written.
@@ -189,7 +195,16 @@ fn points(life: &filmshell::Life) -> Vec<Point> {
         .iter()
         .filter_map(|s| {
             let p = s.position?;
-            Some(Point { tick: s.tick.get(), x: p.x, y: p.y, z: p.z, yaw: s.yaw, pitch: s.pitch, health: s.health, shield: s.shield })
+            Some(Point {
+                tick: s.tick.get(),
+                x: p.x,
+                y: p.y,
+                z: p.z,
+                yaw: s.yaw,
+                pitch: s.pitch,
+                health: s.health,
+                shield: s.shield,
+            })
         })
         .collect()
 }
@@ -199,6 +214,7 @@ pub fn build(film: &Film, step: u32) -> Replay {
     let mut quality = Quality::default();
     let raw: Vec<Vec<Point>> = film.lives().iter().map(points).collect();
     let others = Others::new(&raw);
+    let field = tracks::field(&raw);
 
     let mut lives = Vec::new();
     let mut bounds = [f64::MAX, f64::MAX, f64::MAX, f64::MIN, f64::MIN, f64::MIN];
@@ -214,6 +230,10 @@ pub fn build(film: &Film, step: u32) -> Replay {
             quality.copied_lives += 1;
         }
         tracks::until(&mut kept, life.until.map(Tick::get));
+        if let Some(field) = field {
+            quality.misread_samples += tracks::inside(&mut kept, field);
+        }
+        quality.misread_samples += tracks::despike(&mut kept);
         tracks::fill(&mut kept);
         let kept = tracks::thin(&kept, step);
         if kept.len() < 2 {
@@ -228,7 +248,11 @@ pub fn build(film: &Film, step: u32) -> Replay {
             }
         }
         quality.samples_written += kept.len();
-        lives.push(Life { player: player.0, death: life.death.map(Tick::get), track: tracks::pack(&kept) });
+        lives.push(Life {
+            player: player.0,
+            death: life.death.map(Tick::get),
+            track: tracks::pack(&kept),
+        });
     }
     for b in &mut bounds {
         *b = if b.abs() == f64::MAX { 0.0 } else { round(*b) };
@@ -260,6 +284,7 @@ pub fn build(film: &Film, step: u32) -> Replay {
                 at: k.position.map(|p| [round(p.x), round(p.y)]),
                 suicide: k.suicide,
                 betrayal: k.betrayal,
+                unscored: k.scored == Some(false),
             }),
             Event::Action(a) => {
                 let who = u32::from(a.player.0);
@@ -281,7 +306,11 @@ pub fn build(film: &Film, step: u32) -> Replay {
 
     Replay {
         format: FORMAT,
-        decoder: Decoder { tool: env!("CARGO_PKG_NAME"), version: env!("CARGO_PKG_VERSION"), filmshell: crate::FILMSHELL },
+        decoder: Decoder {
+            tool: env!("CARGO_PKG_NAME"),
+            version: env!("CARGO_PKG_VERSION"),
+            filmshell: crate::FILMSHELL,
+        },
         film: FilmInfo {
             build: film.header().build.clone(),
             tick_rate: Tick::PER_SECOND,
@@ -295,7 +324,10 @@ pub fn build(film: &Film, step: u32) -> Replay {
             level: film.level().map(|l| l.name.to_owned()),
             coordinates: film.coordinates().map(|c| format!("{:?}", c.source)),
         },
-        units: Units { position: tracks::POSITION_UNIT, angle: tracks::ANGLE_UNIT },
+        units: Units {
+            position: tracks::POSITION_UNIT,
+            angle: tracks::ANGLE_UNIT,
+        },
         bounds,
         players,
         lives,
@@ -313,14 +345,23 @@ fn held(film: &Film) -> Vec<Held> {
     let mut out: Vec<Held> = Vec::new();
     for player in film.players() {
         let Some(state) = film.player_state(player.id) else { continue };
-        let mut ticks: Vec<Tick> = state.held.iter().map(|h| h.tick).chain(state.weapons.iter().map(|w| w.tick)).collect();
+        let mut ticks: Vec<Tick> = state
+            .held
+            .iter()
+            .map(|h| h.tick)
+            .chain(state.weapons.iter().map(|w| w.tick))
+            .collect();
         ticks.sort();
         ticks.dedup();
         let mut last: Option<Option<TagId>> = None;
         for tick in ticks {
             let now = state.weapon_at(tick);
             if last != Some(now) {
-                out.push(Held { tick: tick.get(), player: player.id.0, weapon: now.map(name) });
+                out.push(Held {
+                    tick: tick.get(),
+                    player: player.id.0,
+                    weapon: now.map(name),
+                });
                 last = Some(now);
             }
         }
@@ -340,21 +381,91 @@ fn ball(film: &Film) -> Ball {
         .ground_weapons()
         .iter()
         .filter(|g| Carried::from_item(g.tag) == Some(Carried::Ball))
-        .map(|g| Loose { from: g.from.get(), to: g.removed.map(Tick::get), at: [round(g.position.x), round(g.position.y)] })
+        .map(|g| Loose {
+            from: g.from.get(),
+            to: g.removed.map(Tick::get),
+            at: [round(g.position.x), round(g.position.y)],
+        })
         .collect();
     Ball { carries, loose }
 }
 
 fn score(film: &Film) -> Score {
     let board = film.scoreboard();
-    let teams = board
+    let points: Vec<(u32, u8, i32, u32)> = board
         .changes
         .iter()
         .filter(|c| c.slot == Stat::Score.slot())
         .filter_map(|c| match c.owner {
-            StatOwner::Team(team) => Some([i64::from(c.tick.get()), i64::from(team.0), i64::from(c.value)]),
+            StatOwner::Team(team) => Some((c.tick.get(), team.0, c.value, c.round)),
             StatOwner::Player(_) => None,
         })
         .collect();
-    Score { teams, rounds: board.round_starts().into_iter().map(Tick::get).collect() }
+    Score {
+        teams: running_score(&points),
+        rounds: board.round_starts().into_iter().map(Tick::get).collect(),
+    }
+}
+
+/// Team scores over the match from the film's score changes, each `(tick, team, value, round)`.
+///
+/// The film's team score starts again every round, so a match with rounds is scored by rounds won: the team
+/// with the most points in a round when it ends wins it. A match with one round keeps the film's score.
+fn running_score(points: &[(u32, u8, i32, u32)]) -> Vec<[i64; 3]> {
+    let rounds: std::collections::BTreeSet<u32> = points.iter().map(|p| p.3).collect();
+    if rounds.len() <= 1 {
+        return points
+            .iter()
+            .map(|&(tick, team, value, _)| [i64::from(tick), i64::from(team), i64::from(value)])
+            .collect();
+    }
+    let mut won: std::collections::BTreeMap<u8, i64> = std::collections::BTreeMap::new();
+    let mut out = Vec::new();
+    for round in rounds {
+        // The last change of each team in the round is its points there.
+        let mut last: std::collections::BTreeMap<u8, (u32, i32)> = std::collections::BTreeMap::new();
+        for &(tick, team, value, _) in points.iter().filter(|p| p.3 == round) {
+            last.insert(team, (tick, value));
+        }
+        let best = last.values().map(|v| v.1).max().unwrap_or(0);
+        let winners: Vec<(u8, u32)> = last
+            .iter()
+            .filter(|(_, v)| v.1 == best && best > 0)
+            .map(|(team, v)| (*team, v.0))
+            .collect();
+        if let [(team, tick)] = winners[..] {
+            let total = won.entry(team).or_insert(0);
+            *total += 1;
+            out.push([i64::from(tick), i64::from(team), *total]);
+        }
+    }
+    out.sort();
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_match_with_rounds_is_scored_by_rounds_won() {
+        // Team 0 scores in rounds 0 and 2, team 1 in round 1; each round the film's score starts again at 1.
+        let points = [(100, 0, 1, 0), (200, 1, 1, 1), (300, 0, 1, 2)];
+
+        assert_eq!(running_score(&points), vec![[100, 0, 1], [200, 1, 1], [300, 0, 2]]);
+    }
+
+    #[test]
+    fn a_round_nobody_won_adds_nothing() {
+        let points = [(100, 0, 1, 0), (150, 0, 0, 1), (150, 1, 0, 1), (300, 1, 1, 2)];
+
+        assert_eq!(running_score(&points), vec![[100, 0, 1], [300, 1, 1]]);
+    }
+
+    #[test]
+    fn a_match_with_one_round_keeps_the_films_score() {
+        let points = [(100, 0, 1, 0), (200, 1, 1, 0), (300, 0, 2, 0)];
+
+        assert_eq!(running_score(&points), vec![[100, 0, 1], [200, 1, 1], [300, 0, 2]]);
+    }
 }

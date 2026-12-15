@@ -55,9 +55,10 @@ impl Others {
 
     /// Whether another life than `life` has a sample at this spot on this tick.
     fn copies(&self, life: usize, p: &Point) -> bool {
-        self.by_tick
-            .get(&p.tick)
-            .is_some_and(|at| at.iter().any(|&(other, x, y)| other != life && (x - p.x).hypot(y - p.y) <= SAME_SPOT))
+        self.by_tick.get(&p.tick).is_some_and(|at| {
+            at.iter()
+                .any(|&(other, x, y)| other != life && (x - p.x).hypot(y - p.y) <= SAME_SPOT)
+        })
     }
 }
 
@@ -86,7 +87,10 @@ pub fn one_per_tick(life: usize, points: &[Point], others: &Others) -> (Vec<Poin
         copy + near.map_or(0.0, |n| (n.x - p.x).hypot(n.y - p.y))
     };
     let pick = |group: &[Point], near: Option<&Point>| -> Point {
-        *group.iter().min_by(|a, b| cost(a, near).total_cmp(&cost(b, near))).expect("a group has a sample")
+        *group
+            .iter()
+            .min_by(|a, b| cost(a, near).total_cmp(&cost(b, near)))
+            .expect("a group has a sample")
     };
 
     // Start from a tick with one sample when there is one, and work outwards.
@@ -102,6 +106,57 @@ pub fn one_per_tick(life: usize, points: &[Point], others: &Others) -> (Vec<Poin
     let kept: Vec<Point> = kept.into_iter().flatten().collect();
     let dropped = points.len() - kept.len();
     (kept, dropped)
+}
+
+/// How far (feet) past where nearly all of a film's samples lie a sample may be.
+const FIELD_MARGIN: f64 = 60.0;
+
+/// The box a film's samples are played in: where all but the outermost 1 in 200 lie on each axis, plus a
+/// margin. `[min x, min y, max x, max y]`, or `None` with no samples.
+pub fn field(lives: &[Vec<Point>]) -> Option<[f64; 4]> {
+    let range = |get: fn(&Point) -> f64| -> Option<(f64, f64)> {
+        let mut values: Vec<f64> = lives.iter().flatten().map(get).collect();
+        if values.is_empty() {
+            return None;
+        }
+        values.sort_by(f64::total_cmp);
+        let cut = values.len() / 200;
+        Some((values[cut] - FIELD_MARGIN, values[values.len() - 1 - cut] + FIELD_MARGIN))
+    };
+    let (x, y) = (range(|p| p.x)?, range(|p| p.y)?);
+    Some([x.0, y.0, x.1, y.1])
+}
+
+/// Drops the samples outside `field`: a position the film never set reads as a spot far off the map. Returns
+/// how many were dropped.
+pub fn inside(points: &mut Vec<Point>, field: [f64; 4]) -> usize {
+    let before = points.len();
+    points.retain(|p| p.x >= field[0] && p.y >= field[1] && p.x <= field[2] && p.y <= field[3]);
+    before - points.len()
+}
+
+/// A leap this long (feet) and straight back is a misread sample, not a move.
+const SPIKE: f64 = 25.0;
+/// How close (feet) the samples around a spike are to each other.
+const SPIKE_RETURN: f64 = 10.0;
+
+/// Drops a sample that leaps away from the path and straight back within a few ticks: a misread position.
+/// A hammer blast throws a player far too, but the player stays thrown. Returns how many were dropped.
+pub fn despike(points: &mut Vec<Point>) -> usize {
+    let before = points.len();
+    let mut k = 1;
+    while k + 1 < points.len() {
+        let (a, b, c) = (points[k - 1], points[k], points[k + 1]);
+        let away = (b.x - a.x).hypot(b.y - a.y);
+        let back = (c.x - b.x).hypot(c.y - b.y);
+        let around = (c.x - a.x).hypot(c.y - a.y);
+        if away > SPIKE && back > SPIKE && around < SPIKE_RETURN && c.tick - a.tick <= 2 * GLIDE_TICKS {
+            points.remove(k);
+        } else {
+            k += 1;
+        }
+    }
+    before - points.len()
 }
 
 /// Drops samples after `until` (a life's samples can run on past its death).
@@ -195,7 +250,11 @@ fn deltas(values: impl Iterator<Item = i64>) -> Vec<i64> {
 pub fn pack(points: &[Point]) -> Track {
     let all = |get: fn(&Point) -> Option<f64>| points.iter().all(|p| get(p).is_some()) && !points.is_empty();
     let column = |get: fn(&Point) -> Option<f64>, unit: f64| -> Vec<i64> {
-        if all(get) { points.iter().map(|p| steps(get(p).unwrap_or(0.0), unit)).collect() } else { Vec::new() }
+        if all(get) {
+            points.iter().map(|p| steps(get(p).unwrap_or(0.0), unit)).collect()
+        } else {
+            Vec::new()
+        }
     };
     let mut vitals: Vec<[i64; 3]> = Vec::new();
     for p in points {
@@ -222,7 +281,16 @@ mod tests {
     use super::*;
 
     fn at(tick: u32, x: f64, y: f64) -> Point {
-        Point { tick, x, y, z: None, yaw: None, pitch: None, health: None, shield: None }
+        Point {
+            tick,
+            x,
+            y,
+            z: None,
+            yaw: None,
+            pitch: None,
+            health: None,
+            shield: None,
+        }
     }
 
     #[test]
@@ -260,7 +328,13 @@ mod tests {
     #[test]
     fn a_copy_listed_first_on_its_tick_is_still_the_one_dropped() {
         let other = vec![at(5, 40.0, 40.0), at(6, 41.0, 40.0)];
-        let life = vec![at(4, 0.0, 0.0), at(5, 40.0, 40.0), at(5, 1.0, 0.0), at(6, 41.0, 40.0), at(6, 2.0, 0.0)];
+        let life = vec![
+            at(4, 0.0, 0.0),
+            at(5, 40.0, 40.0),
+            at(5, 1.0, 0.0),
+            at(6, 41.0, 40.0),
+            at(6, 2.0, 0.0),
+        ];
         let lives = vec![other, life.clone()];
         let others = Others::new(&lives);
 
@@ -271,7 +345,13 @@ mod tests {
 
     #[test]
     fn with_no_other_life_to_compare_the_sample_nearest_the_path_is_kept() {
-        let life = vec![at(1, 0.0, 0.0), at(2, 1.0, 0.0), at(2, 30.0, 30.0), at(3, 2.0, 0.0), at(3, 31.0, 30.0)];
+        let life = vec![
+            at(1, 0.0, 0.0),
+            at(2, 1.0, 0.0),
+            at(2, 30.0, 30.0),
+            at(3, 2.0, 0.0),
+            at(3, 31.0, 30.0),
+        ];
         let others = Others::new(&[]);
 
         let (kept, dropped) = one_per_tick(0, &life, &others);
@@ -283,7 +363,13 @@ mod tests {
     #[test]
     fn two_players_passing_through_each_other_keep_their_own_paths() {
         // Both walk through (5, 0) on tick 3; the life must not leave on the other player's path.
-        let other = vec![at(1, 5.0, -2.0), at(2, 5.0, -1.0), at(3, 5.0, 0.0), at(4, 5.0, 1.0), at(5, 5.0, 2.0)];
+        let other = vec![
+            at(1, 5.0, -2.0),
+            at(2, 5.0, -1.0),
+            at(3, 5.0, 0.0),
+            at(4, 5.0, 1.0),
+            at(5, 5.0, 2.0),
+        ];
         let life = vec![
             at(1, 3.0, 0.0),
             at(1, 5.0, -2.0),
@@ -301,7 +387,58 @@ mod tests {
 
         let (kept, _) = one_per_tick(1, &life, &others);
 
-        assert_eq!(kept.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>(), vec![(3.0, 0.0), (4.0, 0.0), (5.0, 0.0), (6.0, 0.0), (7.0, 0.0)]);
+        assert_eq!(
+            kept.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>(),
+            vec![(3.0, 0.0), (4.0, 0.0), (5.0, 0.0), (6.0, 0.0), (7.0, 0.0)]
+        );
+    }
+
+    #[test]
+    fn samples_far_outside_where_the_film_is_played_are_dropped() {
+        // 2,000 samples across a 100 ft court, and three unset positions far away, one after another.
+        let mut life: Vec<Point> = (0..2000).map(|k| at(k, f64::from(k % 100), f64::from(k % 50))).collect();
+        life.extend([at(2000, 2270.0, -2309.0), at(2001, 2270.0, -2309.0), at(2002, 2270.0, -2309.0)]);
+        let field = field(std::slice::from_ref(&life)).expect("the film has samples");
+
+        let dropped = inside(&mut life, field);
+
+        assert_eq!(dropped, 3);
+        assert_eq!(life.len(), 2000);
+    }
+
+    #[test]
+    fn a_film_with_no_samples_has_no_field() {
+        assert_eq!(field(&[]), None);
+    }
+
+    #[test]
+    fn a_sample_that_leaps_away_and_straight_back_is_dropped() {
+        let mut life = vec![
+            at(1, 0.0, 0.0),
+            at(2, 1.0, 0.0),
+            at(3, 900.0, -400.0),
+            at(4, 2.0, 0.0),
+            at(5, 3.0, 0.0),
+        ];
+
+        let dropped = despike(&mut life);
+
+        assert_eq!(dropped, 1);
+        assert_eq!(life.iter().map(|p| p.tick).collect::<Vec<_>>(), vec![1, 2, 4, 5]);
+    }
+
+    #[test]
+    fn a_player_thrown_far_who_stays_there_is_kept() {
+        let mut life = vec![
+            at(1, 0.0, 0.0),
+            at(2, 1.0, 0.0),
+            at(3, 40.0, 0.0),
+            at(4, 44.0, 0.0),
+            at(5, 47.0, 0.0),
+        ];
+
+        assert_eq!(despike(&mut life), 0);
+        assert_eq!(life.len(), 5);
     }
 
     #[test]
@@ -315,7 +452,14 @@ mod tests {
 
     #[test]
     fn a_missing_height_takes_the_one_before_it_or_the_first_after() {
-        let mut life = vec![at(1, 0.0, 0.0), Point { z: Some(4.0), ..at(2, 0.0, 0.0) }, at(3, 0.0, 0.0)];
+        let mut life = vec![
+            at(1, 0.0, 0.0),
+            Point {
+                z: Some(4.0),
+                ..at(2, 0.0, 0.0)
+            },
+            at(3, 0.0, 0.0),
+        ];
 
         fill(&mut life);
 
@@ -335,9 +479,30 @@ mod tests {
     #[test]
     fn a_track_holds_a_first_value_then_changes() {
         let life = vec![
-            Point { z: Some(10.0), yaw: Some(1.0), pitch: Some(0.0), health: Some(1.0), shield: Some(1.0), ..at(100, 1.0, -1.0) },
-            Point { z: Some(10.5), yaw: Some(1.5), pitch: Some(0.1), health: Some(1.0), shield: Some(1.0), ..at(103, 2.0, -1.0) },
-            Point { z: Some(10.5), yaw: Some(-3.0), pitch: Some(0.1), health: Some(1.0), shield: Some(0.25), ..at(106, 2.0, -3.0) },
+            Point {
+                z: Some(10.0),
+                yaw: Some(1.0),
+                pitch: Some(0.0),
+                health: Some(1.0),
+                shield: Some(1.0),
+                ..at(100, 1.0, -1.0)
+            },
+            Point {
+                z: Some(10.5),
+                yaw: Some(1.5),
+                pitch: Some(0.1),
+                health: Some(1.0),
+                shield: Some(1.0),
+                ..at(103, 2.0, -1.0)
+            },
+            Point {
+                z: Some(10.5),
+                yaw: Some(-3.0),
+                pitch: Some(0.1),
+                health: Some(1.0),
+                shield: Some(0.25),
+                ..at(106, 2.0, -3.0)
+            },
         ];
 
         let track = pack(&life);
