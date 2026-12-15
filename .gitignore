@@ -1,0 +1,4 @@
+/target
+# Films hold players' names and are never committed.
+/films
+*.replay.json

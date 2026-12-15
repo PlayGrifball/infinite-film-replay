@@ -1,0 +1,27 @@
+[package]
+name = "film-replay"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Turns a Halo Infinite theater film into a compact replay file"
+license = "MIT"
+publish = false
+
+[dependencies]
+filmshell = { git = "https://github.com/OpenSpartan/libfilmshell", rev = "031e2179f0758314e2a97fb96438c7b1e82ce1fb" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Reading a film unoptimized takes about ten times as long.
+[profile.dev.package.filmshell]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[lints.rust]
+unsafe_code = "forbid"
