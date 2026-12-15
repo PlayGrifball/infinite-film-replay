@@ -179,6 +179,8 @@ pub struct Quality {
     pub copied_lives: usize,
     /// Samples dropped because they lay far off the map, or leapt off the path and straight back.
     pub misread_samples: usize,
+    /// Heights dropped because they were the film's marker for none (a sample then takes its neighbour's).
+    pub unset_heights: usize,
     /// Lives with no player, left out.
     pub unowned_lives: usize,
     /// Samples as read from the film, and as written.
@@ -219,6 +221,7 @@ pub fn build(film: &Film, step: u32) -> Replay {
     let raw: Vec<Vec<Point>> = film.lives().iter().map(points).collect();
     let others = Others::new(&raw);
     let field = tracks::field(&raw);
+    let unset = tracks::unset_height(&raw);
 
     let mut lives = Vec::new();
     let mut bounds = [f64::MAX, f64::MAX, f64::MAX, f64::MIN, f64::MIN, f64::MIN];
@@ -238,6 +241,9 @@ pub fn build(film: &Film, step: u32) -> Replay {
             quality.misread_samples += tracks::inside(&mut kept, field);
         }
         quality.misread_samples += tracks::despike(&mut kept);
+        if let Some(unset) = unset {
+            quality.unset_heights += tracks::clear_unset_heights(&mut kept, unset);
+        }
         tracks::fill(&mut kept);
         let kept = tracks::thin(&kept, step);
         if kept.len() < 2 {

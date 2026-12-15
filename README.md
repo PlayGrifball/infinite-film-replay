@@ -82,6 +82,7 @@ it can and counts it:
 |:------|:--------|
 | `copied_samples`, `copied_lives` | A life can hold a stretch of another player's samples: two on one tick, one of them a copy of the other player's track. The copy is dropped |
 | `misread_samples` | Samples dropped because they lay far off the map, or leapt off the path and straight back |
+| `unset_heights` | Heights dropped because they were the film's marker for none: the lowest its level allows, far under the floor. The sample takes the height before it in the life |
 | `unowned_lives` | Lives the film ties to no player, left out |
 | `samples_read`, `samples_written` | Samples in the film and in the file |
 
