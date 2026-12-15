@@ -3,6 +3,7 @@
 //! ```text
 //! film-replay decode <film folder> [--out <file>] [--step <ticks>]
 //! film-replay summary <film folder>
+//! film-replay court <map file> [--out <file>]
 //! ```
 //!
 //! The folder holds the film's chunks as downloaded, named `filmChunk0`,
@@ -10,9 +11,11 @@
 //! one the decoder reads (keep the film and try again with a newer decoder),
 //! 1 anything else.
 
+mod court;
 mod replay;
 mod tracks;
 
+use filmshell::map_variant::MapVariant;
 use filmshell::{Error, Film};
 use std::io::Write;
 use std::process::ExitCode;
@@ -26,6 +29,7 @@ const DEFAULT_STEP: u32 = 3;
 const USAGE: &str = "usage:
   film-replay decode <film folder> [--out <file>] [--step <ticks>]
   film-replay summary <film folder>
+  film-replay court <map file> [--out <file>]
   film-replay --version";
 
 enum Failure {
@@ -59,6 +63,20 @@ fn read(folder: &str) -> Result<Film, Failure> {
     })
 }
 
+/// Writes `json` to `out`, or to standard output without one.
+fn write(out: Option<&str>, json: &[u8]) -> Result<(), Failure> {
+    match out {
+        // Write beside the target and rename, so a reader never sees half a file.
+        Some(path) => {
+            let part = format!("{path}.part");
+            std::fs::write(&part, json)
+                .and_then(|()| std::fs::rename(&part, path))
+                .map_err(|e| Failure::Other(format!("{path}: {e}")))
+        }
+        None => std::io::stdout().write_all(json).map_err(|e| Failure::Other(e.to_string())),
+    }
+}
+
 fn run(args: Vec<String>) -> Result<(), Failure> {
     let mut words = args.iter().map(String::as_str);
     match words.next() {
@@ -85,16 +103,22 @@ fn run(args: Vec<String>) -> Result<(), Failure> {
             let folder = folder.ok_or_else(|| Failure::Usage("decode needs a film folder".into()))?;
             let film = read(folder)?;
             let json = serde_json::to_vec(&replay::build(&film, step)).map_err(|e| Failure::Other(e.to_string()))?;
-            match out {
-                // Write beside the target and rename, so a reader never sees half a file.
-                Some(path) => {
-                    let part = format!("{path}.part");
-                    std::fs::write(&part, &json)
-                        .and_then(|()| std::fs::rename(&part, path))
-                        .map_err(|e| Failure::Other(format!("{path}: {e}")))
+            write(out, &json)
+        }
+        Some("court") => {
+            let (mut file, mut out) = (None, None);
+            while let Some(word) = words.next() {
+                match word {
+                    "--out" => out = Some(words.next().ok_or_else(|| Failure::Usage("--out needs a file".into()))?),
+                    other if file.is_none() && !other.starts_with('-') => file = Some(other),
+                    other => return Err(Failure::Usage(format!("unexpected argument {other}"))),
                 }
-                None => std::io::stdout().write_all(&json).map_err(|e| Failure::Other(e.to_string())),
             }
+            let file = file.ok_or_else(|| Failure::Usage("court needs a map file".into()))?;
+            let bytes = std::fs::read(file).map_err(|e| Failure::Other(format!("{file}: {e}")))?;
+            let map = MapVariant::from_bytes(&bytes).map_err(|e| Failure::Other(format!("{file}: {e}")))?;
+            let json = serde_json::to_vec(&court::read(&map)).map_err(|e| Failure::Other(e.to_string()))?;
+            write(out, &json)
         }
         Some("summary") => {
             let folder = words.next().ok_or_else(|| Failure::Usage("summary needs a film folder".into()))?;

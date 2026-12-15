@@ -135,6 +135,41 @@ pub fn inside(points: &mut Vec<Point>, field: [f64; 4]) -> usize {
     before - points.len()
 }
 
+/// A height this far (feet) under the film's usual one is no height at all.
+const UNSET_DROP: f64 = 10.0;
+/// The marker's heights lie within this (feet) of the lowest: a step or two of the film's rounding.
+const UNSET_SPREAD: f64 = 0.25;
+
+/// The height a film gives a sample it has none for: the lowest its level allows, far under the floor.
+///
+/// A position's height is a step count from the bottom of the level, and a sample with no height reads as step zero.
+/// So the film's lowest height, when many samples share it exactly and it lies well under the usual height, is that
+/// marker. Gives the height at and under which a sample has none; `None` when the film has no such value.
+pub fn unset_height(lives: &[Vec<Point>]) -> Option<f64> {
+    let mut heights: Vec<f64> = lives.iter().flatten().filter_map(|p| p.z).collect();
+    if heights.len() < 100 {
+        return None;
+    }
+    heights.sort_by(f64::total_cmp);
+    let lowest = heights[0];
+    let usual = heights[heights.len() / 2];
+    let marker = lowest + UNSET_SPREAD;
+    let shared = heights.iter().take_while(|&&z| z <= marker).count();
+    (usual - marker > UNSET_DROP && shared * 200 >= heights.len()).then_some(marker)
+}
+
+/// Clears the heights at and under `unset` ([`unset_height`]): the film's marker for none. Returns how many.
+pub fn clear_unset_heights(points: &mut [Point], unset: f64) -> usize {
+    let mut cleared = 0;
+    for p in points.iter_mut() {
+        if p.z.is_some_and(|z| z <= unset) {
+            p.z = None;
+            cleared += 1;
+        }
+    }
+    cleared
+}
+
 /// A leap this long (feet) and straight back is a misread sample, not a move.
 const SPIKE: f64 = 25.0;
 /// How close (feet) the samples around a spike are to each other.
@@ -409,6 +444,71 @@ mod tests {
     #[test]
     fn a_film_with_no_samples_has_no_field() {
         assert_eq!(field(&[]), None);
+    }
+
+    #[test]
+    fn the_height_many_samples_share_far_under_the_floor_is_the_films_marker_for_none() {
+        // 900 samples on a floor at 500 ft, 80 in the air, and 60 with no height, which read as the level's bottom
+        // (a few of them a rounding step lower).
+        let mut life: Vec<Point> = (0..900)
+            .map(|k| Point {
+                z: Some(499.93),
+                ..at(k, 0.0, 0.0)
+            })
+            .collect();
+        life.extend((900..980).map(|k| Point {
+            z: Some(508.0),
+            ..at(k, 0.0, 0.0)
+        }));
+        life.extend((980..1035).map(|k| Point {
+            z: Some(474.72),
+            ..at(k, 0.0, 0.0)
+        }));
+        life.extend((1035..1040).map(|k| Point {
+            z: Some(474.63),
+            ..at(k, 0.0, 0.0)
+        }));
+
+        let unset = unset_height(std::slice::from_ref(&life));
+        let cleared = clear_unset_heights(&mut life, unset.expect("the film has a marker"));
+
+        assert_eq!(unset, Some(474.63 + UNSET_SPREAD));
+        assert_eq!(cleared, 60);
+        assert_eq!(life.iter().filter(|p| p.z.is_none()).count(), 60);
+        assert_eq!(life[0].z, Some(499.93));
+    }
+
+    #[test]
+    fn a_film_whose_lowest_height_is_a_real_one_has_no_marker() {
+        // One player falls off the court once: a low height, but not one many samples share.
+        let mut fall: Vec<Point> = (0..500)
+            .map(|k| Point {
+                z: Some(499.93),
+                ..at(k, 0.0, 0.0)
+            })
+            .collect();
+        fall.push(Point {
+            z: Some(470.0),
+            ..at(500, 0.0, 0.0)
+        });
+        // Everyone stands on one floor: the lowest height is the usual one.
+        let flat: Vec<Point> = (0..500)
+            .map(|k| Point {
+                z: Some(499.93),
+                ..at(k, 0.0, 0.0)
+            })
+            .collect();
+        let few: Vec<Point> = (0..50)
+            .map(|k| Point {
+                z: Some(1.0),
+                ..at(k, 0.0, 0.0)
+            })
+            .collect();
+
+        assert_eq!(unset_height(&[fall]), None);
+        assert_eq!(unset_height(&[flat]), None);
+        assert_eq!(unset_height(&[few]), None, "Too few samples to tell");
+        assert_eq!(unset_height(&[]), None);
     }
 
     #[test]
