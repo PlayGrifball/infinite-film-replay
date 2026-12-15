@@ -106,6 +106,10 @@ pub struct Kill {
     pub killer: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assist: Option<u8>,
+    /// What the game put the death down to: `melee`, `weapon`, `world` and so on. A hammer's blast is `world`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+    /// The weapon the film names, else the one the killer had out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub weapon: Option<String>,
     /// Where the victim died, in feet.
@@ -280,7 +284,11 @@ pub fn build(film: &Film, step: u32) -> Replay {
                 victim: k.victim.0,
                 killer: k.killer.map(|p| p.0),
                 assist: k.assistant.map(|p| p.0),
-                weapon: k.weapon.map(name),
+                cause: k.cause.map(|c| format!("{c:?}").to_lowercase()),
+                weapon: k
+                    .weapon
+                    .or_else(|| k.credited_killer().and_then(|killer| film.weapon_at(killer, timed.tick)))
+                    .map(name),
                 at: k.position.map(|p| [round(p.x), round(p.y)]),
                 suicide: k.suicide,
                 betrayal: k.betrayal,
