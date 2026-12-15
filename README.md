@@ -11,13 +11,15 @@ a folder of film chunks.
 ```sh
 film-replay decode <film folder> --out match.replay.json
 film-replay summary <film folder>
+film-replay court <map file> --out court.json
 film-replay --version
 ```
 
 The folder holds the film's chunks as downloaded, named `filmChunk0`, `filmChunk1`, and so on (the names in the
 film's manifest). `decode` writes the replay to `--out`, or to standard output without it. `--step <ticks>` sets how
 many ticks apart kept samples are (default 3: 20 a second). `summary` prints counts and what the decoder had to
-repair.
+repair. `court` reads a map file (a map variant's `map.mvar`, as Halo serves it) and writes where its goals, ball and
+team spawns are.
 
 | Exit code | Meaning |
 |:----------|:--------|
@@ -85,6 +87,21 @@ it can and counts it:
 
 Known differences from the game's own match stats: the team score matches; a film can hold a death or two more per
 player than the stats count.
+
+## The court file
+
+`court` writes one JSON object, with positions in feet as in a replay (`[x, y, z]`).
+
+| Field | What it holds |
+|:------|:--------------|
+| `format` | The format's version, `1` |
+| `level` | The level the map is built on |
+| `objects` | How many objects the map has |
+| `goals` | Each team's goal: `team`, `at`, `radius`. The plate at a team's own end, where the other team scores |
+| `ball` | Where the ball starts |
+| `spawns` | The spawn points a team owns: `team`, `at`, and `initial` for the match's first spawns |
+
+A map that is no Grifball court has no goals and no ball.
 
 ## Build
 
