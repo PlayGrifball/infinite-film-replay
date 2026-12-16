@@ -3,7 +3,7 @@
 `film-replay` turns a Halo Infinite theater film into one compact replay file: who was where, when, and what
 happened, ready for a 2D or 3D viewer to draw.
 
-It reads films with [libfilmshell](https://github.com/OpenSpartan/libfilmshell) and does no downloading: you give it
+It reads films with [libfilmshell](https://github.com/OpenSpartan/libfilmshell) (from the [PlayGrifball fork](https://github.com/PlayGrifball/libfilmshell), which carries one fix until the upstream pull request that has it is merged: [OpenSpartan/libfilmshell#19](https://github.com/OpenSpartan/libfilmshell/pull/19)) and does no downloading: you give it
 a folder of film chunks.
 
 ## Use
