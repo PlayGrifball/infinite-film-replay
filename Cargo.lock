@@ -10,7 +10,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "film-replay"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "filmshell",
  "serde",
@@ -20,7 +20,7 @@ dependencies = [
 [[package]]
 name = "filmshell"
 version = "0.1.0"
-source = "git+https://github.com/PlayGrifball/libfilmshell?rev=992a38925ab08bab167e81509f535305c2e09ea6#992a38925ab08bab167e81509f535305c2e09ea6"
+source = "git+https://github.com/PlayGrifball/libfilmshell?rev=00fb4a5cfa4a32cec628bd8ede11d8bd71b99fa6#00fb4a5cfa4a32cec628bd8ede11d8bd71b99fa6"
 dependencies = [
  "indexmap",
 ]
