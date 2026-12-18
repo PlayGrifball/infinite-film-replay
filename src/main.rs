@@ -21,7 +21,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 /// The libfilmshell commit in Cargo.toml, written into every replay.
-pub const FILMSHELL: &str = "992a38925ab08bab167e81509f535305c2e09ea6";
+pub const FILMSHELL: &str = "00fb4a5cfa4a32cec628bd8ede11d8bd71b99fa6";
 
 /// Ticks between kept samples: 3 is 20 a second.
 const DEFAULT_STEP: u32 = 3;

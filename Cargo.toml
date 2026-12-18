@@ -1,6 +1,6 @@
 [package]
 name = "film-replay"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version = "1.85"
 description = "Turns a Halo Infinite theater film into a compact replay file"
@@ -8,7 +8,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
-filmshell = { git = "https://github.com/PlayGrifball/libfilmshell", rev = "992a38925ab08bab167e81509f535305c2e09ea6" }
+filmshell = { git = "https://github.com/PlayGrifball/libfilmshell", rev = "00fb4a5cfa4a32cec628bd8ede11d8bd71b99fa6" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
