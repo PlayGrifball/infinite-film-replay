@@ -108,6 +108,17 @@ pub fn one_per_tick(life: usize, points: &[Point], others: &Others) -> (Vec<Poin
     (kept, dropped)
 }
 
+/// Gives a life with one sample a second one at `end`, where the first is: a
+/// player who never moves after spawning sends only where they spawned, and
+/// stands there until the life ends.
+pub fn stand_until(points: &mut Vec<Point>, end: u32) {
+    if let [only] = points[..] {
+        if end > only.tick {
+            points.push(Point { tick: end, ..only });
+        }
+    }
+}
+
 /// How far (feet) past where nearly all of a film's samples lie a sample may be.
 const FIELD_MARGIN: f64 = 60.0;
 
@@ -326,6 +337,26 @@ mod tests {
             health: None,
             shield: None,
         }
+    }
+
+    #[test]
+    fn a_player_who_never_moves_stands_until_the_life_ends() {
+        let mut points = vec![at(100, 5.0, 6.0)];
+        stand_until(&mut points, 400);
+        assert_eq!(points, [at(100, 5.0, 6.0), at(400, 5.0, 6.0)]);
+    }
+
+    #[test]
+    fn standing_still_changes_no_other_life() {
+        let mut spawned_at_the_end = vec![at(400, 5.0, 6.0)];
+        stand_until(&mut spawned_at_the_end, 400);
+        assert_eq!(spawned_at_the_end.len(), 1);
+        let mut moving = vec![at(100, 0.0, 0.0), at(103, 1.0, 0.0)];
+        stand_until(&mut moving, 400);
+        assert_eq!(moving.len(), 2);
+        let mut none = Vec::new();
+        stand_until(&mut none, 400);
+        assert!(none.is_empty());
     }
 
     #[test]

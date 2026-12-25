@@ -221,6 +221,7 @@ pub fn build(film: &Film, step: u32) -> Replay {
     let raw: Vec<Vec<Point>> = film.lives().iter().map(points).collect();
     let others = Others::new(&raw);
     let field = tracks::field(&raw);
+    let last_tick = raw.iter().flatten().map(|p| p.tick).max().unwrap_or(0);
     let unset = tracks::unset_height(&raw);
 
     let mut lives = Vec::new();
@@ -245,6 +246,7 @@ pub fn build(film: &Film, step: u32) -> Replay {
             quality.unset_heights += tracks::clear_unset_heights(&mut kept, unset);
         }
         tracks::fill(&mut kept);
+        tracks::stand_until(&mut kept, life.until.or(life.death).map_or(last_tick, Tick::get));
         let kept = tracks::thin(&kept, step);
         if kept.len() < 2 {
             continue;
