@@ -108,14 +108,49 @@ pub fn one_per_tick(life: usize, points: &[Point], others: &Others) -> (Vec<Poin
     (kept, dropped)
 }
 
-/// Gives a life with one sample a second one at `end`, where the first is: a
-/// player who never moves after spawning sends only where they spawned, and
-/// stands there until the life ends.
+/// When a match really starts: the tick its clock runs from.
+///
+/// A match can be started over in its first round, and what came before
+/// counts for nothing: the scoreboard starts from zero, and Halo's match stats
+/// leave it out. That is the clock stopping and running again before anything
+/// is decided (`decided`: the first score, or the second round), with every
+/// life of before gone. A pause gives the players their lives back.
+///
+/// `clock` is each change of the clock and whether it runs then, `lives` each
+/// life's first and last tick, both in order. None when the clock never runs.
+pub fn match_start(clock: &[(u32, bool)], decided: Option<u32>, lives: &[(u32, u32)]) -> Option<u32> {
+    let mut start = None;
+    let mut stopped = None;
+    for &(tick, runs) in clock {
+        match (runs, start, stopped) {
+            (true, None, _) => start = Some(tick),
+            (true, Some(_), Some(stop)) => {
+                let undecided = decided.is_none_or(|d| tick + ROUND_ROWS_TICKS < d);
+                let lived_on = lives.iter().any(|&(from, to)| from < stop && to >= tick);
+                if !undecided || lived_on {
+                    break;
+                }
+                start = Some(tick);
+                stopped = None;
+            }
+            (false, Some(_), None) => stopped = Some(tick),
+            _ => {}
+        }
+    }
+    start
+}
+
+/// How far after a round's clock starts its first scoreboard row can come.
+const ROUND_ROWS_TICKS: u32 = 60;
+
+/// Gives a life with one sample a second one at `end`, where the first is.
+///
+/// A player who never moves after spawning sends only where they spawned, and
+/// stands there until the life ends. A life a round's end cut off as it began
+/// lasts a tick.
 pub fn stand_until(points: &mut Vec<Point>, end: u32) {
     if let [only] = points[..] {
-        if end > only.tick {
-            points.push(Point { tick: end, ..only });
-        }
+        points.push(Point { tick: end.max(only.tick + 1), ..only });
     }
 }
 
@@ -340,6 +375,29 @@ mod tests {
     }
 
     #[test]
+    fn a_match_started_over_starts_at_its_second_start() {
+        let clock = [(90, false), (1650, true), (2320, false), (3840, true), (9900, false), (10570, true)];
+        let lives = [(1690, 2298), (1690, 2090), (2598, 4800), (4900, 9880)];
+        assert_eq!(match_start(&clock, Some(9999), &lives), Some(3840));
+    }
+
+    #[test]
+    fn a_second_round_is_not_a_match_started_over() {
+        // Won, or run out of time: the second round's rows come with its start.
+        let clock = [(90, false), (1650, true), (8690, false), (9354, true)];
+        let lives = [(1690, 8680), (9171, 9771)];
+        assert_eq!(match_start(&clock, Some(8640), &lives), Some(1650));
+        assert_eq!(match_start(&clock, Some(9356), &lives), Some(1650));
+    }
+
+    #[test]
+    fn a_pause_is_not_a_match_started_over() {
+        let clock = [(1650, true), (2320, false), (3840, true)];
+        assert_eq!(match_start(&clock, None, &[(1690, 4000)]), Some(1650));
+        assert_eq!(match_start(&[(90, false)], None, &[]), None);
+    }
+
+    #[test]
     fn a_player_who_never_moves_stands_until_the_life_ends() {
         let mut points = vec![at(100, 5.0, 6.0)];
         stand_until(&mut points, 400);
@@ -347,10 +405,14 @@ mod tests {
     }
 
     #[test]
+    fn a_life_cut_off_as_it_began_lasts_a_tick() {
+        let mut points = vec![at(400, 5.0, 6.0)];
+        stand_until(&mut points, 400);
+        assert_eq!(points, [at(400, 5.0, 6.0), at(401, 5.0, 6.0)]);
+    }
+
+    #[test]
     fn standing_still_changes_no_other_life() {
-        let mut spawned_at_the_end = vec![at(400, 5.0, 6.0)];
-        stand_until(&mut spawned_at_the_end, 400);
-        assert_eq!(spawned_at_the_end.len(), 1);
         let mut moving = vec![at(100, 0.0, 0.0), at(103, 1.0, 0.0)];
         stand_until(&mut moving, 400);
         assert_eq!(moving.len(), 2);
