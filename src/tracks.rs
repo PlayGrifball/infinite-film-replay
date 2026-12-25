@@ -150,7 +150,10 @@ const ROUND_ROWS_TICKS: u32 = 60;
 /// lasts a tick.
 pub fn stand_until(points: &mut Vec<Point>, end: u32) {
     if let [only] = points[..] {
-        points.push(Point { tick: end.max(only.tick + 1), ..only });
+        points.push(Point {
+            tick: end.max(only.tick + 1),
+            ..only
+        });
     }
 }
 
