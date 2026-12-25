@@ -108,36 +108,36 @@ pub fn one_per_tick(life: usize, points: &[Point], others: &Others) -> (Vec<Poin
     (kept, dropped)
 }
 
-/// When a match really starts: the tick its clock runs from.
+/// The tick a match was started over on, when it was.
 ///
-/// A match can be started over in its first round, and what came before
-/// counts for nothing: the scoreboard starts from zero, and Halo's match stats
-/// leave it out. That is the clock stopping and running again before anything
+/// It happens in the first round: the scoreboard starts from zero, and Halo's
+/// match stats leave out what came before. That is the clock stopping and running again before anything
 /// is decided (`decided`: the first score, or the second round), with every
 /// life of before gone. A pause gives the players their lives back.
 ///
 /// `clock` is each change of the clock and whether it runs then, `lives` each
-/// life's first and last tick, both in order. None when the clock never runs.
-pub fn match_start(clock: &[(u32, bool)], decided: Option<u32>, lives: &[(u32, u32)]) -> Option<u32> {
-    let mut start = None;
+/// life's first and last tick, both in order.
+pub fn restart(clock: &[(u32, bool)], decided: Option<u32>, lives: &[(u32, u32)]) -> Option<u32> {
+    let mut running = false;
     let mut stopped = None;
+    let mut restart = None;
     for &(tick, runs) in clock {
-        match (runs, start, stopped) {
-            (true, None, _) => start = Some(tick),
-            (true, Some(_), Some(stop)) => {
+        match (runs, running, stopped) {
+            (true, false, _) => running = true,
+            (true, true, Some(stop)) => {
                 let undecided = decided.is_none_or(|d| tick + ROUND_ROWS_TICKS < d);
                 let lived_on = lives.iter().any(|&(from, to)| from < stop && to >= tick);
                 if !undecided || lived_on {
                     break;
                 }
-                start = Some(tick);
+                restart = Some(tick);
                 stopped = None;
             }
-            (false, Some(_), None) => stopped = Some(tick),
+            (false, true, None) => stopped = Some(tick),
             _ => {}
         }
     }
-    start
+    restart
 }
 
 /// How far after a round's clock starts its first scoreboard row can come.
@@ -375,10 +375,10 @@ mod tests {
     }
 
     #[test]
-    fn a_match_started_over_starts_at_its_second_start() {
+    fn a_match_started_over_has_the_tick_it_was() {
         let clock = [(90, false), (1650, true), (2320, false), (3840, true), (9900, false), (10570, true)];
         let lives = [(1690, 2298), (1690, 2090), (2598, 4800), (4900, 9880)];
-        assert_eq!(match_start(&clock, Some(9999), &lives), Some(3840));
+        assert_eq!(restart(&clock, Some(9999), &lives), Some(3840));
     }
 
     #[test]
@@ -386,15 +386,15 @@ mod tests {
         // Won, or run out of time: the second round's rows come with its start.
         let clock = [(90, false), (1650, true), (8690, false), (9354, true)];
         let lives = [(1690, 8680), (9171, 9771)];
-        assert_eq!(match_start(&clock, Some(8640), &lives), Some(1650));
-        assert_eq!(match_start(&clock, Some(9356), &lives), Some(1650));
+        assert_eq!(restart(&clock, Some(8640), &lives), None);
+        assert_eq!(restart(&clock, Some(9356), &lives), None);
     }
 
     #[test]
     fn a_pause_is_not_a_match_started_over() {
         let clock = [(1650, true), (2320, false), (3840, true)];
-        assert_eq!(match_start(&clock, None, &[(1690, 4000)]), Some(1650));
-        assert_eq!(match_start(&[(90, false)], None, &[]), None);
+        assert_eq!(restart(&clock, None, &[(1690, 4000)]), None);
+        assert_eq!(restart(&[(90, false)], None, &[]), None);
     }
 
     #[test]

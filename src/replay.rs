@@ -47,6 +47,10 @@ pub struct FilmInfo {
     /// The tick the match starts on, after the intro.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub match_start: Option<u32>,
+    /// The tick the match was started over on, when it was. What came before is in the file, and Halo's match
+    /// stats leave it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restart: Option<u32>,
     /// The game mode's name, as the film has it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variant: Option<String>,
@@ -215,8 +219,8 @@ fn points(life: &filmshell::Life) -> Vec<Point> {
         .collect()
 }
 
-/// The tick the match starts on: the last start when it was started over (`tracks::match_start`).
-fn match_start(film: &Film) -> Option<u32> {
+/// The tick the match was started over on (`tracks::restart`).
+fn restart(film: &Film) -> Option<u32> {
     let board = film.scoreboard();
     let clock: Vec<(u32, bool)> = board.match_clock.iter().map(|c| (c.tick.get(), c.rate() != 0.0)).collect();
     let decided = board
@@ -231,7 +235,7 @@ fn match_start(film: &Film) -> Option<u32> {
         .filter(|l| l.player.is_some())
         .filter_map(|l| Some((l.start()?.get(), l.end()?.get())))
         .collect();
-    tracks::match_start(&clock, decided, &lives)
+    tracks::restart(&clock, decided, &lives)
 }
 
 /// Builds a film's replay, keeping a sample every `step` ticks.
@@ -301,7 +305,6 @@ pub fn build(film: &Film, step: u32) -> Replay {
         })
         .collect();
 
-    let match_start = match_start(film);
     let mut kills = Vec::new();
     let mut actions = Actions::default();
     for timed in film.events() {
@@ -320,8 +323,7 @@ pub fn build(film: &Film, step: u32) -> Replay {
                 at: k.position.map(|p| [round(p.x), round(p.y)]),
                 suicide: k.suicide,
                 betrayal: k.betrayal,
-                // The scoreboard starts from zero with a match started over.
-                unscored: k.scored == Some(false) || match_start.is_some_and(|start| tick < start),
+                unscored: k.scored == Some(false),
             }),
             Event::Action(a) => {
                 let who = u32::from(a.player.0);
@@ -352,7 +354,8 @@ pub fn build(film: &Film, step: u32) -> Replay {
             build: film.header().build.clone(),
             tick_rate: Tick::PER_SECOND,
             end: film.clock().end().get(),
-            match_start,
+            match_start: film.match_start().map(Tick::get),
+            restart: restart(film),
             variant: film.variant().map(|v| v.name.clone()),
         },
         map: Map {
