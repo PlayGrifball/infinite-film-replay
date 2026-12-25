@@ -38,7 +38,7 @@ the ground plane and `z` is up. Angles are radians from `+x` toward `+y`.
 |:------|:--------------|
 | `format` | The format's version, `1`. Refuse a file with another one |
 | `decoder` | The tool, its version and the libfilmshell commit that wrote the file |
-| `film` | `build`, `tick_rate` (60), `end` (last tick), `match_start` (tick the match starts on), `variant` (the mode's name) |
+| `film` | `build`, `tick_rate` (60), `end` (last tick), `match_start` (tick the match starts on), `restart` (tick it was started over on, absent when it wasn't: the lives and deaths before it are in the file, and Halo's match stats leave them out), `variant` (the mode's name) |
 | `map` | `asset_id` and `version_id` of the map, the `level` it is built on, and `coordinates`: how positions were placed (`LevelBox` is exact) |
 | `units` | `position`: feet per position step. `angle`: radians per angle step |
 | `bounds` | `[min x, min y, min z, max x, max y, max z]` of every position, in feet |

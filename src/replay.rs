@@ -47,6 +47,10 @@ pub struct FilmInfo {
     /// The tick the match starts on, after the intro.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub match_start: Option<u32>,
+    /// The tick the match was started over on, when it was. What came before is in the file, and Halo's match
+    /// stats leave it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restart: Option<u32>,
     /// The game mode's name, as the film has it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variant: Option<String>,
@@ -215,12 +219,32 @@ fn points(life: &filmshell::Life) -> Vec<Point> {
         .collect()
 }
 
+/// The tick the match was started over on (`tracks::restart`).
+fn restart(film: &Film) -> Option<u32> {
+    let board = film.scoreboard();
+    let clock: Vec<(u32, bool)> = board.match_clock.iter().map(|c| (c.tick.get(), c.rate() != 0.0)).collect();
+    let decided = board
+        .changes
+        .iter()
+        .filter(|c| c.round > 0 || (c.value > 0 && c.slot == Stat::Score.slot() && matches!(c.owner, StatOwner::Team(_))))
+        .map(|c| c.tick.get())
+        .min();
+    let lives: Vec<(u32, u32)> = film
+        .lives()
+        .iter()
+        .filter(|l| l.player.is_some())
+        .filter_map(|l| Some((l.start()?.get(), l.end()?.get())))
+        .collect();
+    tracks::restart(&clock, decided, &lives)
+}
+
 /// Builds a film's replay, keeping a sample every `step` ticks.
 pub fn build(film: &Film, step: u32) -> Replay {
     let mut quality = Quality::default();
     let raw: Vec<Vec<Point>> = film.lives().iter().map(points).collect();
     let others = Others::new(&raw);
     let field = tracks::field(&raw);
+    let last_tick = raw.iter().flatten().map(|p| p.tick).max().unwrap_or(0);
     let unset = tracks::unset_height(&raw);
 
     let mut lives = Vec::new();
@@ -245,6 +269,7 @@ pub fn build(film: &Film, step: u32) -> Replay {
             quality.unset_heights += tracks::clear_unset_heights(&mut kept, unset);
         }
         tracks::fill(&mut kept);
+        tracks::stand_until(&mut kept, life.until.or(life.death).map_or(last_tick, Tick::get));
         let kept = tracks::thin(&kept, step);
         if kept.len() < 2 {
             continue;
@@ -330,6 +355,7 @@ pub fn build(film: &Film, step: u32) -> Replay {
             tick_rate: Tick::PER_SECOND,
             end: film.clock().end().get(),
             match_start: film.match_start().map(Tick::get),
+            restart: restart(film),
             variant: film.variant().map(|v| v.name.clone()),
         },
         map: Map {
