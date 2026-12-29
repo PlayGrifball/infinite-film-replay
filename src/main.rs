@@ -132,6 +132,7 @@ fn run(args: Vec<String>) -> Result<(), Failure> {
                 "players": built.players.len(),
                 "lives": built.lives.len(),
                 "kills": built.kills.len(),
+                "medals": built.medals.len(),
                 "ball_carries": built.ball.carries.len(),
                 "rounds": built.score.rounds.len(),
                 "quality": built.quality,
