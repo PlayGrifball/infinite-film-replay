@@ -22,6 +22,8 @@ pub struct Replay {
     pub players: Vec<Player>,
     pub lives: Vec<Life>,
     pub kills: Vec<Kill>,
+    /// The medals players earned, each as `[tick, player, medal]`: the medal's place in the game's own list.
+    pub medals: Vec<[u32; 3]>,
     pub actions: Actions,
     pub weapons: Vec<Held>,
     pub ball: Ball,
@@ -372,12 +374,23 @@ pub fn build(film: &Film, step: u32) -> Replay {
         players,
         lives,
         kills,
+        medals: medals(film),
         actions,
         weapons: held(film),
         ball: ball(film),
         score: score(film),
         quality,
     }
+}
+
+/// The medals whose tick is known, as they were earned (the film lists them at its end, by a clock of their own).
+fn medals(film: &Film) -> Vec<[u32; 3]> {
+    let mut out: Vec<[u32; 3]> = film
+        .medals()
+        .filter_map(|(tick, award)| Some([tick?.get(), u32::from(award.player.0), award.index]))
+        .collect();
+    out.sort();
+    out
 }
 
 /// Every change of the weapon each player has out.

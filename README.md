@@ -45,6 +45,7 @@ the ground plane and `z` is up. Angles are radians from `+x` toward `+y`.
 | `players` | `id`, `xuid` (text), `name`, `team`, `bot` |
 | `lives` | One entry per life: `player`, `death` (tick, absent when the life ran to the end) and the path columns below |
 | `kills` | `tick`, `victim`, `killer`, `assist`, `cause`, `weapon`, `at` (`[x, y]` in feet), `suicide`, `betrayal`, `unscored` |
+| `medals` | `[tick, player, medal]`: the medal's place in the game's own medal list, from 0 (0 Double Kill, 1 Triple Kill, 2 Overkill) |
 | `actions` | `jump`, `thrust`, `sprint`: `[tick, player]`. `melee`: `[tick, player]` or `[tick, player, lunge target]` |
 | `weapons` | The weapon each player has out: `tick`, `player`, `weapon` (absent for empty hands), until that player's next entry |
 | `ball` | `carries`: `[player, first tick, last tick]`. `loose`: the ball lying on the court, `from`, `to`, `at` |
