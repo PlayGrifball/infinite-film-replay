@@ -35,6 +35,14 @@
       "groupSlug": null
     },
     {
+      "description": "The Rust toolchain gets its own PR: CI denies clippy warnings, so a new lint must not hold back the other updates",
+      "matchManagers": [
+        "rust-toolchain"
+      ],
+      "groupName": "Rust toolchain",
+      "groupSlug": "rust-toolchain"
+    },
+    {
       "description": "The lock file refresh goes first: Renovate sorts it last, so the hourly PR limit would use up the monthly window before it",
       "matchUpdateTypes": [
         "lockFileMaintenance"
