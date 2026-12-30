@@ -1,7 +1,8 @@
 //! The replay file: what a viewer needs from a film, and nothing else.
 
+use crate::ball::{self, Moment, Path, Stance, Swing, Turns};
 use crate::tracks::{self, Others, Point, Track};
-use filmshell::{ActionKind, Carried, Event, Film, Stat, StatOwner, TagId, Tick};
+use filmshell::{ActionKind, Carried, Event, Film, PlayerId, Stat, StatOwner, TagId, Tick};
 use serde::Serialize;
 
 /// The replay format's version. A reader refuses a file with another one.
@@ -153,8 +154,11 @@ pub struct Held {
 pub struct Ball {
     /// Who had the ball: `[player, first tick, last tick]`.
     pub carries: Vec<[u32; 3]>,
-    /// The ball lying on the court.
+    /// The ball while nobody had it.
     pub loose: Vec<Loose>,
+    /// The ball struck out of the air with a hammer, as the mode's script has it: `[tick, player, feet per second]`,
+    /// the last how fast it flew until then.
+    pub strikes: Vec<[u32; 3]>,
 }
 
 #[derive(Serialize, Debug)]
@@ -163,8 +167,14 @@ pub struct Loose {
     /// The tick it was picked up or removed; absent when it lay there to the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<u32>,
-    /// In feet.
+    /// Where it came to rest, or was last, in feet.
     pub at: [f64; 2],
+    /// How it got there; absent where the film gives no heights.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<Path>,
+    /// How it was turned on the way; absent where the film does not say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turns: Option<Turns>,
 }
 
 #[derive(Serialize, Debug, Default)]
@@ -430,17 +440,68 @@ fn ball(film: &Film) -> Ball {
         .filter(|c| c.item == Carried::Ball)
         .map(|c| [u32::from(c.player.0), c.from.get(), c.to.get()])
         .collect();
+    let swings = hammer_swings(film);
+    let mut strikes = Vec::new();
     let loose = film
         .ground_weapons()
         .iter()
         .filter(|g| Carried::from_item(g.tag) == Some(Carried::Ball))
-        .map(|g| Loose {
-            from: g.from.get(),
-            to: g.removed.map(Tick::get),
-            at: [round(g.position.x), round(g.position.y)],
+        .map(|g| {
+            let moments: Vec<Moment> = g
+                .motion
+                .iter()
+                .filter_map(|m| {
+                    Some(Moment {
+                        tick: m.tick.get(),
+                        at: [m.position.x, m.position.y, m.position.z?],
+                        going: m.velocity,
+                    })
+                })
+                .collect();
+            let turned: Vec<_> = g.motion.iter().filter_map(|m| Some((m.tick.get(), m.turned?))).collect();
+            strikes.extend(
+                ball::strikes(&moments, &swings, |player, tick| stance(film, player, tick))
+                    .iter()
+                    .map(|s| [s.tick, s.player, s.speed.round() as u32]),
+            );
+            Loose {
+                from: g.from.get(),
+                to: g.removed.map(Tick::get),
+                at: [round(g.position.x), round(g.position.y)],
+                path: (!moments.is_empty()).then(|| ball::path(&moments)),
+                turns: (!turned.is_empty()).then(|| ball::turns(&turned)),
+            }
         })
         .collect();
-    Ball { carries, loose }
+    Ball { carries, loose, strikes }
+}
+
+/// Every swing by a player with a gravity hammer out.
+fn hammer_swings(film: &Film) -> Vec<Swing> {
+    film.events()
+        .iter()
+        .filter_map(|timed| {
+            let Event::Action(a) = &timed.event else { return None };
+            let hammer = film
+                .player_state(a.player)
+                .and_then(|state| state.weapon_at(timed.tick))
+                .is_some_and(|w| name(w).contains("Hammer"));
+            (matches!(a.kind, ActionKind::Melee { .. }) && hammer).then(|| Swing {
+                tick: timed.tick.get(),
+                player: u32::from(a.player.0),
+            })
+        })
+        .collect()
+}
+
+/// Where a player stands at a tick, and which way they aim.
+fn stance(film: &Film, player: u32, tick: u32) -> Option<Stance> {
+    let sample = film.sample_at(PlayerId(u8::try_from(player).ok()?), Tick(tick))?;
+    let (p, yaw, pitch) = (sample.position?, sample.yaw?, sample.pitch.unwrap_or(0.0));
+    Some(Stance {
+        at: [p.x, p.y, p.z?],
+        aim: [yaw.cos() * pitch.cos(), yaw.sin() * pitch.cos(), pitch.sin()],
+    })
 }
 
 fn score(film: &Film) -> Score {

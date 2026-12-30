@@ -48,9 +48,16 @@ the ground plane and `z` is up. Angles are radians from `+x` toward `+y`.
 | `medals` | `[tick, player, medal]`: the medal's place in the game's own medal list, from 0 (0 Double Kill, 1 Triple Kill, 2 Overkill) |
 | `actions` | `jump`, `thrust`, `sprint`: `[tick, player]`. `melee`: `[tick, player]` or `[tick, player, lunge target]` |
 | `weapons` | The weapon each player has out: `tick`, `player`, `weapon` (absent for empty hands), until that player's next entry |
-| `ball` | `carries`: `[player, first tick, last tick]`. `loose`: the ball lying on the court, `from`, `to`, `at` |
+| `ball` | `carries`: `[player, first tick, last tick]`. `loose`: the ball while nobody has it, see below. `strikes`: `[tick, player, feet a second]`, each time a flying ball was struck out of the air with a hammer as Grifball's own script does it, and how fast it flew until then (the announcer calls one over 50 a rejection) |
 | `score` | `teams`: `[tick, team, score]` where a team's score changes (rounds won in a mode with rounds). `rounds`: the tick each round starts on |
 | `quality` | What was repaired; see below |
+
+### A loose ball
+
+`from`, `to` (absent when it lay there to the end) and `at`, where it came to rest (`[x, y]` in feet). `path` is its way there: `t`, `x`, `y` and
+`z`, stored as a life's. Between two entries the ball goes straight; after the last it lies. `turns` is how it was turned: `t`, stored the same way,
+and `q`, four numbers for each, a thousand times the `x`, `y`, `z` and `w` of the quaternion that turns the ball's own axes (`x` forward, `z` up) to
+the film's. Between two entries it turns evenly, the shorter way.
 
 ### A life's path
 
