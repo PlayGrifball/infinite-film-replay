@@ -11,6 +11,7 @@
 //! one the decoder reads (keep the film and try again with a newer decoder),
 //! 1 anything else.
 
+mod ball;
 mod court;
 mod replay;
 mod tracks;
@@ -21,7 +22,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 /// The libfilmshell commit in Cargo.toml, written into every replay.
-pub const FILMSHELL: &str = "5089a1869e1e4dbe64e50ca643c0470f4bc48a3c";
+pub const FILMSHELL: &str = "8002ad2ab491e5be298c3056e1122b6f496e7ef8";
 
 /// Ticks between kept samples: 3 is 20 a second.
 const DEFAULT_STEP: u32 = 3;
